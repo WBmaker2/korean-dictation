@@ -1,6 +1,6 @@
 import { normalize, scoreSentence, summarize, toDisplayTokens } from './diff.js';
 import { createStore, toDateKey } from './storage.js';
-import { GRADE_LABELS, buildBackup, buildPack, mergeItems, parseBackup, parsePack } from './data.js';
+import { GRADE_LABELS, buildBackup, buildPack, mergeItems, parseBackup, parsePack, sanitizeItem } from './data.js';
 import * as tts from './tts.js';
 import { updates } from '../data/updatelog.js';
 import { announce, escapeHtml, fmtText, formatDateKey, mountDialog } from './ui.js';
@@ -11,7 +11,7 @@ const storageWarning = document.getElementById('storage-warning');
 const store = createStore();
 
 const state = {
-  view: 'home', // home | practice | sentenceResult | setResult | wrongNotes | stats | settings | error
+  view: 'home', // home | practice | sentenceResult | setResult | wrongNotes | stats | mySentences | settings | error
   sentences: [],
   words: [],
   itemById: new Map(),
@@ -119,6 +119,9 @@ function render() {
     case 'stats':
       app.innerHTML = viewStats();
       break;
+    case 'mySentences':
+      app.innerHTML = viewMySentences();
+      break;
     case 'settings':
       app.innerHTML = viewSettings();
       break;
@@ -155,6 +158,7 @@ function viewHome() {
       <nav class="menu" aria-label="메뉴">
         <button class="btn btn-primary btn-pulse" data-action="open-setup">✏️ 연습 시작</button>
         <button class="btn" data-action="open-word-setup">🃏 단어 카드</button>
+        <button class="btn" data-action="go-mine">✍️ 내 문장</button>
         <button class="btn" data-action="go-wrong">📒 오답 노트${wrongCount ? ` <span class="count">${wrongCount}</span>` : ''}</button>
         <button class="btn" data-action="go-stats">📊 학습 기록</button>
         <button class="btn" data-action="go-settings">⚙️ 설정</button>
@@ -354,6 +358,70 @@ function viewWrongNotes() {
     </section>`;
 }
 
+function noticeBanner() {
+  if (!state.notice) return '';
+  return `<p class="banner ${state.notice.kind === 'error' ? 'banner-error' : 'banner-ok'}" role="status">${escapeHtml(state.notice.text)}</p>`;
+}
+
+function viewMySentences() {
+  const custom = store.getCustomSentences()
+    .sort((a, b) => a.text.localeCompare(b.text, 'ko'));
+  const categories = [...new Set(state.sentences.map((item) => item.category))];
+
+  return `
+    <section class="screen">
+      <header class="screen-head">
+        <button class="btn btn-ghost btn-sm" data-action="go-home">← 홈</button>
+        <h1 id="view-title" tabindex="-1">내 문장</h1>
+      </header>
+      ${noticeBanner()}
+      <div class="card stack">
+        <h2 class="section-title">문장 추가</h2>
+        <p class="muted small">내가 쓴 문장도 듣기 연습에 쓸 수 있어요. 추가한 문장은 이 브라우저에 저장됩니다.</p>
+        <form id="add-sentence-form" class="stack">
+          <label class="label" for="new-sentence-text">문장</label>
+          <input id="new-sentence-text" class="input" type="text" maxlength="120" required
+            placeholder="예: 오늘은 하늘이 맑다" autocomplete="off">
+          <div class="row">
+            <label class="inline-field" for="new-sentence-category">범주
+              <select id="new-sentence-category">
+                ${categories.map((category) => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`).join('')}
+              </select>
+            </label>
+            <label class="inline-field" for="new-sentence-grade">급수
+              <select id="new-sentence-grade">
+                ${[1, 2, 3, 4, 5, 6].map((grade) => `<option value="${grade}">${GRADE_LABELS[grade]}</option>`).join('')}
+              </select>
+            </label>
+          </div>
+          <button class="btn btn-primary btn-pulse" type="submit">문장 추가</button>
+        </form>
+      </div>
+      ${custom.length ? `
+        <div class="stack">
+          <div class="row row-between">
+            <h2 class="section-title">추가한 문장 ${custom.length}개</h2>
+            <button class="btn btn-sm" data-action="practice-custom">내 문장으로 연습</button>
+          </div>
+          <ul class="note-list">
+            ${custom.map((item) => `
+              <li class="note-item">
+                <div class="note-main">
+                  <p class="note-correct">${escapeHtml(item.text)}</p>
+                  <p class="muted small">${escapeHtml(item.category)} · ${escapeHtml(GRADE_LABELS[item.grade] ?? '급수 미정')}</p>
+                </div>
+                <button class="btn btn-ghost btn-sm" data-action="delete-custom" data-id="${escapeHtml(item.id)}"
+                  aria-label="${escapeHtml(item.text)} 삭제">삭제</button>
+              </li>`).join('')}
+          </ul>
+        </div>` : `
+        <div class="empty">
+          <p class="empty-icon" aria-hidden="true">✍️</p>
+          <p>아직 내가 쓴 문장이 없어요.<br>위에서 첫 문장을 추가해 보세요.</p>
+        </div>`}
+    </section>`;
+}
+
 function viewStats() {
   const snapshot = store.getState();
   const accuracy = snapshot.stats.attempts
@@ -414,9 +482,6 @@ function viewSettings() {
       ? '사용 가능 (한국어 음성)'
       : '지원하지만 한국어 음성이 없음';
   const customCount = store.getCustomSentences().length;
-  const notice = state.notice
-    ? `<p class="banner ${state.notice.kind === 'error' ? 'banner-error' : 'banner-ok'}" role="status">${escapeHtml(state.notice.text)}</p>`
-    : '';
 
   return `
     <section class="screen">
@@ -465,7 +530,7 @@ function viewSettings() {
           <button class="btn" data-action="import-backup">백업 복원</button>
         </div>
         <input type="file" id="backup-import" accept=".json,application/json" hidden>
-        ${notice}
+        ${noticeBanner()}
       </div>
 
       <div class="card stack">
@@ -853,6 +918,44 @@ async function clearCustomSentences() {
   setNotice('ok', '가져온 문장을 지웠어요.');
 }
 
+async function addCustomSentence() {
+  const text = document.getElementById('new-sentence-text')?.value ?? '';
+  const category = document.getElementById('new-sentence-category')?.value ?? '';
+  const grade = Number(document.getElementById('new-sentence-grade')?.value ?? 1);
+
+  const sanitized = sanitizeItem({ text, category, grade, difficulty: 1 }, { kind: 'sentence' });
+  if (!sanitized) {
+    setNotice('error', '문장을 입력하고 범주를 골라 주세요.');
+    return;
+  }
+
+  const { added } = mergeItems(state.sentences, [sanitized]);
+  if (!added.length) {
+    setNotice('error', '이미 있는 문장이에요. 다르게 적어 보세요.');
+    return;
+  }
+
+  store.addCustomSentences(added);
+  await loadSentences();
+  rebuildItemIndex();
+  setNotice('ok', '문장을 추가했어요.');
+}
+
+async function deleteCustomSentence(id) {
+  if (!id) return;
+  if (!confirm('이 문장을 지울까요? 오답 노트의 기록은 남아요.')) return;
+  store.removeCustomSentence(id);
+  await loadSentences();
+  rebuildItemIndex();
+  setNotice('ok', '문장을 지웠어요.');
+}
+
+function practiceCustom() {
+  const queue = store.getCustomSentences().map((item) => ({ ...item, kind: 'sentence' }));
+  if (!queue.length) return;
+  startSession({ mode: 'sentence', source: 'custom', queue: shuffle(queue).slice(0, 10) });
+}
+
 // ---------------------------------------------------------------- 이벤트
 
 app.addEventListener('click', (event) => {
@@ -876,14 +979,22 @@ app.addEventListener('click', (event) => {
       render();
       break;
     case 'go-wrong':
+      state.notice = null;
       state.view = 'wrongNotes';
       render();
       break;
     case 'go-stats':
+      state.notice = null;
       state.view = 'stats';
       render();
       break;
+    case 'go-mine':
+      state.notice = null;
+      state.view = 'mySentences';
+      render();
+      break;
     case 'go-settings':
+      state.notice = null;
       state.view = 'settings';
       render();
       break;
@@ -917,6 +1028,12 @@ app.addEventListener('click', (event) => {
     case 'delete-note':
       deleteWrongNote(target.dataset.id);
       break;
+    case 'delete-custom':
+      deleteCustomSentence(target.dataset.id);
+      break;
+    case 'practice-custom':
+      practiceCustom();
+      break;
     case 'reset-data':
       resetData();
       break;
@@ -941,6 +1058,12 @@ app.addEventListener('click', (event) => {
     default:
       break;
   }
+});
+
+app.addEventListener('submit', (event) => {
+  if (event.target.id !== 'add-sentence-form') return;
+  event.preventDefault();
+  addCustomSentence();
 });
 
 app.addEventListener('input', (event) => {
@@ -985,3 +1108,14 @@ document.addEventListener('keydown', (event) => {
 });
 
 init();
+
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch((error) => {
+      console.warn('서비스 워커를 등록하지 못했습니다.', error);
+    });
+  });
+}
+
+registerServiceWorker();

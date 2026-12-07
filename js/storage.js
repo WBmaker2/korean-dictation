@@ -193,6 +193,11 @@ export function createStore(storage) {
     persist();
   }
 
+  function removeCustomSentence(id) {
+    state.customSentences = state.customSentences.filter((item) => item.id !== id);
+    persist();
+  }
+
   function isMemoryOnly() {
     return memoryOnly;
   }
@@ -303,6 +308,7 @@ export function createStore(storage) {
     getCustomSentences,
     addCustomSentences,
     clearCustomSentences,
+    removeCustomSentence,
     isMemoryOnly,
     saveSettings,
     recordAttempt,

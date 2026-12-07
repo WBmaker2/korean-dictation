@@ -142,10 +142,17 @@ test('toDateKey는 로컬 시간 기준이다', () => {
   assert.equal(toDateKey(new Date(2026, 0, 1, 0, 5)), '2026-01-01');
 });
 
-test('가져온 문장: 추가·조회·삭제', () => {
+test('가져온 문장: 추가·조회·개별 삭제·전체 삭제', () => {
   const store = createStore(memoryStorage());
-  store.addCustomSentences([{ id: 'c-1', text: '내 문장', category: '받침', difficulty: 1, grade: 1 }]);
-  assert.equal(store.getCustomSentences().length, 1);
+  store.addCustomSentences([
+    { id: 'c-1', text: '내 문장', category: '받침', difficulty: 1, grade: 1 },
+    { id: 'c-2', text: '두 번째 문장', category: '받침', difficulty: 1, grade: 2 },
+  ]);
+  assert.equal(store.getCustomSentences().length, 2);
+
+  store.removeCustomSentence('c-1');
+  assert.deepEqual(store.getCustomSentences().map((item) => item.id), ['c-2']);
+
   store.clearCustomSentences();
   assert.equal(store.getCustomSentences().length, 0);
 });

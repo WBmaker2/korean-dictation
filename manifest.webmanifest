@@ -1,0 +1,16 @@
+{
+  "name": "한글 받아쓰기",
+  "short_name": "받아쓰기",
+  "description": "듣고 받아쓰면 글자 단위로 채점해 주는 맞춤법 연습 앱",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fdf8f0",
+  "theme_color": "#fdf8f0",
+  "icons": [
+    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
