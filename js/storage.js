@@ -20,6 +20,7 @@ export function defaultState() {
     version: 1,
     settings: { rate: 0.9, repeat: 2, punctuation: false },
     wrongNotes: [],
+    customSentences: [],
     stats: { attempts: 0, correct: 0, totalStars: 0, byCategory: {} },
     streak: { lastStudyDate: '', days: 0 },
   };
@@ -62,8 +63,28 @@ function mergeState(base, incoming) {
         sentenceId: note.sentenceId,
         correct: note.correct,
         wrong: typeof note.wrong === 'string' ? note.wrong : '',
+        kind: note.kind === 'word' ? 'word' : 'sentence',
         count: Math.max(1, toCount(note.count) || 1),
         lastAt: typeof note.lastAt === 'string' ? note.lastAt : '',
+      }));
+  }
+
+  // 문장 팩으로 가져온 문장. 기본 데이터와 합쳐서 앱에서 사용한다.
+  if (Array.isArray(incoming.customSentences)) {
+    base.customSentences = incoming.customSentences
+      .filter((item) => item && typeof item.id === 'string' && item.id
+        && typeof item.text === 'string' && item.text.trim()
+        && typeof item.category === 'string')
+      .map((item) => ({
+        id: item.id,
+        text: item.text,
+        category: item.category,
+        difficulty: Number.isInteger(item.difficulty) ? item.difficulty : 1,
+        grade: Number.isInteger(item.grade) ? item.grade : 1,
+        kind: 'sentence',
+        rule: typeof item.rule === 'string' ? item.rule : '',
+        hint: typeof item.hint === 'string' ? item.hint : '',
+        note: typeof item.note === 'string' ? item.note : '',
       }));
   }
 
@@ -156,6 +177,22 @@ export function createStore(storage) {
     return clone(state.settings);
   }
 
+  function getCustomSentences() {
+    return clone(state.customSentences);
+  }
+
+  function addCustomSentences(items) {
+    if (!Array.isArray(items)) return getCustomSentences();
+    state.customSentences.push(...items);
+    persist();
+    return getCustomSentences();
+  }
+
+  function clearCustomSentences() {
+    state.customSentences = [];
+    persist();
+  }
+
   function isMemoryOnly() {
     return memoryOnly;
   }
@@ -181,17 +218,20 @@ export function createStore(storage) {
   }
 
   function addWrongNote({ sentence, wrongText, at = toDateKey() }) {
+    const kind = sentence.kind === 'word' ? 'word' : 'sentence';
     const existing = state.wrongNotes.find((note) => note.sentenceId === sentence.id);
     if (existing) {
       existing.count += 1;
       existing.correct = sentence.text;
       existing.wrong = wrongText;
+      existing.kind = kind;
       existing.lastAt = at;
     } else {
       state.wrongNotes.push({
         sentenceId: sentence.id,
         correct: sentence.text,
         wrong: wrongText,
+        kind,
         count: 1,
         lastAt: at,
       });
@@ -246,6 +286,13 @@ export function createStore(storage) {
     return getState();
   }
 
+  /** 백업 파일에서 읽은 상태로 통째로 교체한다(없는 필드는 기본값으로 채움). */
+  function importState(raw) {
+    state = mergeState(defaultState(), raw);
+    persist();
+    return getState();
+  }
+
   function onSaveError(handler) {
     errorHandler = handler;
   }
@@ -253,6 +300,9 @@ export function createStore(storage) {
   return {
     getState,
     getSettings,
+    getCustomSentences,
+    addCustomSentences,
+    clearCustomSentences,
     isMemoryOnly,
     saveSettings,
     recordAttempt,
@@ -261,6 +311,7 @@ export function createStore(storage) {
     removeWrongNote,
     touchStreak,
     addStars,
+    importState,
     reset,
     onSaveError,
   };

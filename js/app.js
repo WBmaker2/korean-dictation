@@ -1,5 +1,6 @@
-import { scoreSentence, summarize, toDisplayTokens } from './diff.js';
+import { normalize, scoreSentence, summarize, toDisplayTokens } from './diff.js';
 import { createStore, toDateKey } from './storage.js';
+import { GRADE_LABELS, buildBackup, buildPack, mergeItems, parseBackup, parsePack } from './data.js';
 import * as tts from './tts.js';
 import { updates } from '../data/updatelog.js';
 import { announce, escapeHtml, fmtText, formatDateKey, mountDialog } from './ui.js';
@@ -12,10 +13,12 @@ const store = createStore();
 const state = {
   view: 'home', // home | practice | sentenceResult | setResult | wrongNotes | stats | settings | error
   sentences: [],
-  sentenceById: new Map(),
+  words: [],
+  itemById: new Map(),
   settings: store.getSettings(),
   session: null,
   setSummary: null,
+  notice: null,
   voices: [],
   ttsSupported: false,
   canListen: false,
@@ -32,7 +35,8 @@ async function init() {
     storageWarning.hidden = false;
   });
 
-  await Promise.all([loadSentences(), initTts()]);
+  await Promise.all([loadSentences(), loadWords(), initTts()]);
+  rebuildItemIndex();
   if (loadFailed) state.view = 'error';
   render();
 }
@@ -41,14 +45,39 @@ async function loadSentences() {
   try {
     const response = await fetch('./data/sentences.json');
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const data = await response.json();
-    if (!Array.isArray(data) || data.length === 0) throw new Error('문장 데이터가 비어 있습니다.');
-    state.sentences = data;
-    state.sentenceById = new Map(data.map((sentence) => [sentence.id, sentence]));
+    const builtIn = await response.json();
+    if (!Array.isArray(builtIn) || builtIn.length === 0) throw new Error('문장 데이터가 비어 있습니다.');
+
+    const seen = new Set(builtIn.map((item) => normalize(item.text)));
+    const merged = [...builtIn];
+    for (const item of store.getCustomSentences()) {
+      const key = normalize(item.text);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      merged.push({ ...item, kind: 'sentence' });
+    }
+    state.sentences = merged;
   } catch (error) {
     loadFailed = true;
     console.error(error);
   }
+}
+
+async function loadWords() {
+  try {
+    const response = await fetch('./data/words.json');
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    if (!Array.isArray(data) || data.length === 0) throw new Error('단어 데이터가 비어 있습니다.');
+    state.words = data.map((item) => ({ ...item, kind: 'word' }));
+  } catch (error) {
+    loadFailed = true;
+    console.error(error);
+  }
+}
+
+function rebuildItemIndex() {
+  state.itemById = new Map([...state.sentences, ...state.words].map((item) => [item.id, item]));
 }
 
 async function initTts() {
@@ -125,12 +154,13 @@ function viewHome() {
       ${ttsBanner()}
       <nav class="menu" aria-label="메뉴">
         <button class="btn btn-primary btn-pulse" data-action="open-setup">✏️ 연습 시작</button>
+        <button class="btn" data-action="open-word-setup">🃏 단어 카드</button>
         <button class="btn" data-action="go-wrong">📒 오답 노트${wrongCount ? ` <span class="count">${wrongCount}</span>` : ''}</button>
         <button class="btn" data-action="go-stats">📊 학습 기록</button>
         <button class="btn" data-action="go-settings">⚙️ 설정</button>
         <button class="btn btn-ghost" data-action="open-updates">업데이트 내역</button>
       </nav>
-      <footer class="foot">문장 ${state.sentences.length}개 · 모든 기록은 이 브라우저에만 저장돼요.</footer>
+      <footer class="foot">문장 ${state.sentences.length}개 · 단어 ${state.words.length}개 · 모든 기록은 이 브라우저에만 저장돼요.</footer>
     </section>`;
 }
 
@@ -144,53 +174,59 @@ function ttsBanner() {
 
 function viewPractice() {
   const session = state.session;
-  const sentence = currentSentence();
-  if (!session || !sentence) return viewHome();
+  const item = currentItem();
+  if (!session || !item) return viewHome();
+
+  const isWord = session.mode === 'word';
+  const modeLabel = isWord ? '단어 · ' : '';
+  const label = state.canListen
+    ? (isWord ? '들리는 단어를 적어 보세요' : '들리는 문장을 적어 보세요')
+    : (isWord ? '단어를 보고 그대로 적어 보세요' : '문장을 보고 그대로 적어 보세요');
 
   return `
     <section class="screen practice">
-      <h1 id="view-title" class="sr-only" tabindex="-1">연습 ${session.index + 1}번째 문장</h1>
+      <h1 id="view-title" class="sr-only" tabindex="-1">연습 ${session.index + 1}번째 항목</h1>
       <header class="practice-head">
         <button class="btn btn-ghost btn-sm" data-action="quit">← 그만하기</button>
         <span class="progress">${session.index + 1} / ${session.queue.length}</span>
-        <span class="chip">${escapeHtml(sentence.category)}</span>
+        <span class="chip">${escapeHtml(modeLabel + item.category)}</span>
       </header>
       ${ttsBanner()}
-      ${listenSection(sentence)}
+      ${listenSection(item)}
       <div class="answer">
-        <label for="answer-input" class="label">${state.canListen ? '들리는 대로 적어 보세요' : '문장을 보고 그대로 적어 보세요'}</label>
+        <label for="answer-input" class="label">${label}</label>
         <input id="answer-input" class="input" type="text" name="answer"
           autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
         <button id="submit-btn" class="btn btn-primary" data-action="submit" disabled>확인</button>
       </div>
       <div class="hint-row">
         <button class="btn btn-ghost btn-sm" data-action="toggle-hint" aria-expanded="false" aria-controls="hint-box">힌트 보기</button>
-        <div id="hint-box" class="hint" hidden>${hintContent(sentence)}</div>
+        <div id="hint-box" class="hint" hidden>${hintContent(item)}</div>
       </div>
     </section>`;
 }
 
-function listenSection(sentence) {
+function listenSection(item) {
   if (!state.canListen) {
     return `
       <div class="read-card">
-        <p class="muted small">보고 쓰기 모드 · 문장을 그대로 적어 보세요</p>
-        <p class="read-text">${escapeHtml(sentence.text)}</p>
+        <p class="muted small">보고 쓰기 모드 · ${item.kind === 'word' ? '단어' : '문장'}을 그대로 적어 보세요</p>
+        <p class="read-text ${item.kind === 'word' ? 'is-word' : ''}">${escapeHtml(item.text)}</p>
       </div>`;
   }
   return `
     <div class="listen-row">
-      <button id="listen-btn" class="btn btn-primary btn-big" data-action="listen" data-autofocus>🔊 문장 듣기</button>
+      <button id="listen-btn" class="btn btn-primary btn-big" data-action="listen" data-autofocus>🔊 ${item.kind === 'word' ? '단어' : '문장'} 듣기</button>
       <button id="slow-btn" class="btn btn-big" data-action="listen-slow">🐢 느리게</button>
     </div>
     <p id="plays-left" class="muted small">듣기 ${state.session.playsLeft}회 남음</p>`;
 }
 
-function hintContent(sentence) {
+function hintContent(item) {
   const parts = [];
-  if (sentence.hint) parts.push(`<p><strong>힌트:</strong> ${escapeHtml(sentence.hint)}</p>`);
-  if (sentence.note) parts.push(`<p class="muted">${escapeHtml(sentence.note)}</p>`);
-  if (!parts.length) parts.push('<p class="muted">이 문장에는 힌트가 없어요.</p>');
+  if (item.rule) parts.push(`<p><strong>규칙:</strong> ${escapeHtml(item.rule)}</p>`);
+  if (item.hint) parts.push(`<p><strong>힌트:</strong> ${escapeHtml(item.hint)}</p>`);
+  if (!parts.length) parts.push('<p class="muted">이 항목에는 힌트가 없어요.</p>');
   return parts.join('');
 }
 
@@ -199,10 +235,11 @@ function viewSentenceResult() {
   const answer = session?.answers[session.answers.length - 1];
   if (!session || !answer) return viewHome();
 
-  const sentence = state.sentenceById.get(answer.sentenceId);
+  const item = state.itemById.get(answer.sentenceId);
   const { result } = answer;
   const tokens = toDisplayTokens(result.ops);
   const last = session.index >= session.queue.length - 1;
+  const isWord = item?.kind === 'word';
 
   return `
     <section class="screen result">
@@ -215,9 +252,21 @@ function viewSentenceResult() {
       <p class="summary ${result.stars === 3 ? 'good' : 'bad'}">
         ${escapeHtml(summarize(result.counts))} · 정확도 ${Math.round(result.accuracy * 100)}%
       </p>
-      ${sentence?.note ? `<p class="note">${escapeHtml(sentence.note)}</p>` : ''}
-      <button class="btn btn-primary btn-pulse" data-action="next">${last ? '결과 보기' : '다음 문장 →'}</button>
+      ${explainCard(item)}
+      <button class="btn btn-primary btn-pulse" data-action="next">${last ? '결과 보기' : `다음 ${isWord ? '단어' : '문장'} →`}</button>
     </section>`;
+}
+
+function explainCard(item) {
+  if (!item) return '';
+  const rule = item.rule || `${item.category} 규칙`;
+  const body = item.note || '틀린 부분을 소리 내어 다시 읽어 보세요.';
+  return `
+    <aside class="explain" aria-label="규칙 해설">
+      <p class="explain-head"><span class="chip">${escapeHtml(item.category)}</span> 규칙 해설</p>
+      <p class="explain-rule">${escapeHtml(rule)}</p>
+      <p class="explain-body">${escapeHtml(body)}</p>
+    </aside>`;
 }
 
 function renderToken(token) {
@@ -287,7 +336,7 @@ function viewWrongNotes() {
           ${notes.map((note) => `
             <li class="note-item">
               <div class="note-main">
-                <p class="note-correct">${escapeHtml(note.correct)}</p>
+                <p class="note-correct"><span class="chip chip-mode">${note.kind === 'word' ? '단어' : '문장'}</span> ${escapeHtml(note.correct)}</p>
                 <p class="note-wrong">내가 쓴 답: ${escapeHtml(note.wrong)}</p>
                 <p class="muted small">${note.count}번 틀림 · 마지막 ${escapeHtml(note.lastAt)}</p>
               </div>
@@ -364,6 +413,10 @@ function viewSettings() {
     : state.canListen
       ? '사용 가능 (한국어 음성)'
       : '지원하지만 한국어 음성이 없음';
+  const customCount = store.getCustomSentences().length;
+  const notice = state.notice
+    ? `<p class="banner ${state.notice.kind === 'error' ? 'banner-error' : 'banner-ok'}" role="status">${escapeHtml(state.notice.text)}</p>`
+    : '';
 
   return `
     <section class="screen">
@@ -371,6 +424,7 @@ function viewSettings() {
         <button class="btn btn-ghost btn-sm" data-action="go-home">← 홈</button>
         <h1 id="view-title" tabindex="-1">설정</h1>
       </header>
+
       <div class="card">
         <div class="setting">
           <label for="setting-rate">재생 속도</label>
@@ -391,6 +445,29 @@ function viewSettings() {
           </label>
         </div>
       </div>
+
+      <div class="card stack">
+        <h2 class="section-title">문장 팩</h2>
+        <p class="muted small">JSON으로 문장을 주고받을 수 있어요. 가져온 문장은 이 브라우저에 저장됩니다. (지금 ${customCount}개)</p>
+        <div class="row">
+          <button class="btn" data-action="export-pack">내보내기</button>
+          <button class="btn" data-action="import-pack">가져오기</button>
+          <button class="btn btn-ghost" data-action="clear-custom" ${customCount ? '' : 'disabled'}>가져온 문장 삭제</button>
+        </div>
+        <input type="file" id="pack-import" accept=".json,application/json" hidden>
+      </div>
+
+      <div class="card stack">
+        <h2 class="section-title">학습 기록 백업</h2>
+        <p class="muted small">설정·오답 노트·통계를 백업하고 복원할 수 있어요.</p>
+        <div class="row">
+          <button class="btn" data-action="export-backup">백업 내보내기</button>
+          <button class="btn" data-action="import-backup">백업 복원</button>
+        </div>
+        <input type="file" id="backup-import" accept=".json,application/json" hidden>
+        ${notice}
+      </div>
+
       <div class="card stack">
         <p class="muted small">음성 상태: ${escapeHtml(ttsStatus)}</p>
         <p class="muted small">모든 기록은 이 브라우저에만 저장돼요.</p>
@@ -411,7 +488,7 @@ function viewError() {
 
 // ---------------------------------------------------------------- 세션
 
-function currentSentence() {
+function currentItem() {
   const session = state.session;
   return session ? session.queue[session.index] : null;
 }
@@ -420,10 +497,11 @@ function playsAvailable() {
   return 1 + Math.max(0, Math.round(Number(state.settings.repeat) || 0));
 }
 
-function startSession(source, queue) {
+function startSession({ mode, source, queue }) {
   if (!queue.length) return;
-  state.session = { source, queue, index: 0, answers: [], playsLeft: playsAvailable() };
+  state.session = { mode, source, queue, index: 0, answers: [], playsLeft: playsAvailable() };
   state.setSummary = null;
+  state.notice = null;
   state.view = 'practice';
   tts.cancel();
   render();
@@ -431,11 +509,11 @@ function startSession(source, queue) {
 
 function playSentence(slow) {
   const session = state.session;
-  const sentence = currentSentence();
-  if (!session || !sentence || session.playsLeft <= 0) return;
+  const item = currentItem();
+  if (!session || !item || session.playsLeft <= 0) return;
 
   const baseRate = Number(state.settings.rate) || 0.9;
-  tts.speak(sentence.text, { rate: slow ? Math.max(0.5, baseRate - 0.2) : baseRate });
+  tts.speak(item.text, { rate: slow ? Math.max(0.5, baseRate - 0.2) : baseRate });
   session.playsLeft -= 1;
   updatePlaysUi();
 }
@@ -476,15 +554,15 @@ function submitAnswer() {
     input.focus();
     return;
   }
-  const sentence = currentSentence();
-  if (!sentence) return;
+  const item = currentItem();
+  if (!item) return;
 
-  const result = scoreSentence(sentence.text, value, { punctuation: state.settings.punctuation });
-  session.answers.push({ sentenceId: sentence.id, input: value, result });
+  const result = scoreSentence(item.text, value, { punctuation: state.settings.punctuation });
+  session.answers.push({ sentenceId: item.id, input: value, result });
 
-  store.recordAttempt({ sentence, result });
-  if (result.distance === 0) store.resolveWrongNote(sentence.id);
-  else store.addWrongNote({ sentence, wrongText: value });
+  store.recordAttempt({ sentence: item, result });
+  if (result.distance === 0) store.resolveWrongNote(item.id);
+  else store.addWrongNote({ sentence: item, wrongText: value });
   store.touchStreak(toDateKey());
 
   tts.cancel();
@@ -536,25 +614,30 @@ function finishSet() {
   render();
 }
 
+function modeOf(queue) {
+  const kinds = new Set(queue.map((item) => item.kind));
+  return kinds.size === 1 ? [...kinds][0] : 'mixed';
+}
+
 function retryWrong() {
   const answers = state.setSummary?.answers ?? [];
   const ids = [...new Set(
     answers.filter((answer) => answer.result.distance > 0).map((answer) => answer.sentenceId),
   )];
-  const queue = ids.map((id) => state.sentenceById.get(id)).filter(Boolean);
+  const queue = ids.map((id) => state.itemById.get(id)).filter(Boolean);
   if (!queue.length) return;
-  startSession('set', shuffle(queue));
+  startSession({ mode: modeOf(queue), source: 'wrong', queue: shuffle(queue) });
 }
 
 function startWrongSession() {
   const notes = [...store.getState().wrongNotes]
     .sort((a, b) => b.count - a.count || b.lastAt.localeCompare(a.lastAt));
   const queue = notes
-    .map((note) => state.sentenceById.get(note.sentenceId))
+    .map((note) => state.itemById.get(note.sentenceId))
     .filter(Boolean)
     .slice(0, 10);
   if (!queue.length) return;
-  startSession('wrong', queue);
+  startSession({ mode: modeOf(queue), source: 'wrong', queue });
 }
 
 function deleteWrongNote(sentenceId) {
@@ -573,10 +656,13 @@ function quitSession() {
   render();
 }
 
-function resetData() {
-  if (!confirm('모든 학습 기록과 설정을 지울까요? 되돌릴 수 없어요.')) return;
+async function resetData() {
+  if (!confirm('모든 학습 기록과 설정, 가져온 문장을 지울까요? 되돌릴 수 없어요.')) return;
   store.reset();
   state.settings = store.getSettings();
+  state.notice = null;
+  await loadSentences();
+  rebuildItemIndex();
   announce('데이터를 초기화했어요.');
   render();
 }
@@ -602,18 +688,27 @@ function shuffle(list) {
 
 // ---------------------------------------------------------------- 대화상자
 
-function openSetupDialog() {
-  const categories = [...new Set(state.sentences.map((sentence) => sentence.category))];
+function openSetupDialog({ mode = 'sentence' } = {}) {
+  const isWord = mode === 'word';
+  const items = isWord ? state.words : state.sentences;
+  const categories = [...new Set(items.map((item) => item.category))];
   const dialog = document.createElement('dialog');
   dialog.className = 'dialog';
   dialog.setAttribute('aria-labelledby', 'setup-title');
   dialog.innerHTML = `
-    <h2 id="setup-title">연습 설정</h2>
+    <h2 id="setup-title">${isWord ? '단어 카드 설정' : '연습 설정'}</h2>
     <fieldset class="field">
       <legend>규칙 범주</legend>
       <div class="options">
         <label class="option"><input type="radio" name="category" value="" checked> 전체</label>
         ${categories.map((category) => `<label class="option"><input type="radio" name="category" value="${escapeHtml(category)}"> ${escapeHtml(category)}</label>`).join('')}
+      </div>
+    </fieldset>
+    <fieldset class="field">
+      <legend>급수</legend>
+      <div class="options">
+        <label class="option"><input type="radio" name="grade" value="" checked> 전체</label>
+        ${[1, 2, 3, 4, 5, 6].map((grade) => `<label class="option"><input type="radio" name="grade" value="${grade}"> ${GRADE_LABELS[grade]}</label>`).join('')}
       </div>
     </fieldset>
     <fieldset class="field">
@@ -636,18 +731,20 @@ function openSetupDialog() {
 
   const pool = () => {
     const category = dialog.querySelector('input[name="category"]:checked')?.value ?? '';
+    const grade = dialog.querySelector('input[name="grade"]:checked')?.value ?? '';
     const difficulty = dialog.querySelector('input[name="difficulty"]:checked')?.value ?? '';
-    return state.sentences.filter(
-      (sentence) => (!category || sentence.category === category)
-        && (!difficulty || sentence.difficulty === Number(difficulty)),
+    return items.filter(
+      (item) => (!category || item.category === category)
+        && (!grade || item.grade === Number(grade))
+        && (!difficulty || item.difficulty === Number(difficulty)),
     );
   };
 
   const updateCount = () => {
     const count = pool().length;
     countEl.textContent = count === 0
-      ? '조건에 맞는 문장이 없어요. 다른 범주를 골라 주세요.'
-      : `문장 ${count}개 중 최대 ${Math.min(10, count)}문장을 연습해요.`;
+      ? '조건에 맞는 항목이 없어요. 다른 조건을 골라 주세요.'
+      : `${isWord ? '단어' : '문장'} ${count}개 중 최대 ${Math.min(10, count)}개를 연습해요.`;
     startBtn.disabled = count === 0;
     startBtn.classList.toggle('btn-pulse', count > 0);
   };
@@ -657,7 +754,7 @@ function openSetupDialog() {
   startBtn.addEventListener('click', () => {
     const queue = shuffle(pool()).slice(0, 10);
     dialog.close();
-    startSession('set', queue);
+    startSession({ mode, source: 'set', queue });
   });
 
   updateCount();
@@ -685,6 +782,77 @@ function openUpdatesDialog() {
   mountDialog(dialog);
 }
 
+// ---------------------------------------------------------------- 내보내기 / 가져오기
+
+function downloadJson(filename, payload) {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function setNotice(kind, text) {
+  state.notice = { kind, text };
+  render();
+}
+
+function exportPack() {
+  downloadJson(`korean-dictation-pack-${toDateKey()}.json`, buildPack(state.sentences));
+  setNotice('ok', '문장 팩을 내보냈어요.');
+}
+
+function exportBackup() {
+  downloadJson(`korean-dictation-backup-${toDateKey()}.json`, buildBackup(store.getState()));
+  setNotice('ok', '학습 기록 백업을 내보냈어요.');
+}
+
+async function importPack(file) {
+  if (!file) return;
+  try {
+    const { items, skipped } = parsePack(await file.text());
+    const { added, skipped: duplicates } = mergeItems(state.sentences, items);
+    if (added.length) store.addCustomSentences(added);
+    await loadSentences();
+    rebuildItemIndex();
+
+    const skippedTotal = skipped + duplicates;
+    const parts = [added.length ? `${added.length}개 문장을 가져왔어요.` : '새로 가져온 문장이 없어요.'];
+    if (skippedTotal) parts.push(`${skippedTotal}개는 이미 있거나 형식이 맞지 않아 건너뛰었어요.`);
+    setNotice('ok', parts.join(' '));
+  } catch (error) {
+    setNotice('error', error.message);
+  }
+}
+
+async function importBackup(file) {
+  if (!file) return;
+  try {
+    const restored = parseBackup(await file.text());
+    if (!confirm('지금 기록을 백업 내용으로 덮어쓸까요? 되돌릴 수 없어요.')) return;
+    store.importState(restored);
+    state.settings = store.getSettings();
+    await loadSentences();
+    rebuildItemIndex();
+    setNotice('ok', '학습 기록을 복원했어요.');
+  } catch (error) {
+    setNotice('error', error.message);
+  }
+}
+
+async function clearCustomSentences() {
+  if (!store.getCustomSentences().length) return;
+  if (!confirm('가져온 문장을 모두 지울까요? 기본 문장은 그대로 남아요.')) return;
+  store.clearCustomSentences();
+  await loadSentences();
+  rebuildItemIndex();
+  setNotice('ok', '가져온 문장을 지웠어요.');
+}
+
 // ---------------------------------------------------------------- 이벤트
 
 app.addEventListener('click', (event) => {
@@ -696,9 +864,13 @@ app.addEventListener('click', (event) => {
     case 'start-set':
       openSetupDialog();
       break;
+    case 'open-word-setup':
+      openSetupDialog({ mode: 'word' });
+      break;
     case 'go-home':
       state.session = null;
       state.setSummary = null;
+      state.notice = null;
       state.view = 'home';
       tts.cancel();
       render();
@@ -748,6 +920,21 @@ app.addEventListener('click', (event) => {
     case 'reset-data':
       resetData();
       break;
+    case 'export-pack':
+      exportPack();
+      break;
+    case 'import-pack':
+      document.getElementById('pack-import')?.click();
+      break;
+    case 'clear-custom':
+      clearCustomSentences();
+      break;
+    case 'export-backup':
+      exportBackup();
+      break;
+    case 'import-backup':
+      document.getElementById('backup-import')?.click();
+      break;
     case 'reload':
       window.location.reload();
       break;
@@ -763,7 +950,20 @@ app.addEventListener('input', (event) => {
   updatePulse();
 });
 
-app.addEventListener('change', (event) => {
+app.addEventListener('change', async (event) => {
+  if (event.target.id === 'pack-import') {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    await importPack(file);
+    return;
+  }
+  if (event.target.id === 'backup-import') {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    await importBackup(file);
+    return;
+  }
+
   const field = event.target.closest('[data-setting]');
   if (!field) return;
   const value = field.type === 'checkbox' ? field.checked : field.value;

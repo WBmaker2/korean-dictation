@@ -141,3 +141,45 @@ test('toDateKey는 로컬 시간 기준이다', () => {
   assert.equal(toDateKey(new Date(2026, 11, 7, 23, 30)), '2026-12-07');
   assert.equal(toDateKey(new Date(2026, 0, 1, 0, 5)), '2026-01-01');
 });
+
+test('가져온 문장: 추가·조회·삭제', () => {
+  const store = createStore(memoryStorage());
+  store.addCustomSentences([{ id: 'c-1', text: '내 문장', category: '받침', difficulty: 1, grade: 1 }]);
+  assert.equal(store.getCustomSentences().length, 1);
+  store.clearCustomSentences();
+  assert.equal(store.getCustomSentences().length, 0);
+});
+
+test('오답 노트: 단어 항목은 kind가 word로 저장된다', () => {
+  const store = createStore(memoryStorage());
+  store.addWrongNote({
+    sentence: { id: 'w001', text: '꽃', category: '받침', kind: 'word' },
+    wrongText: '꼬',
+  });
+  assert.equal(store.getState().wrongNotes[0].kind, 'word');
+});
+
+test('importState: 백업 상태로 교체한다', () => {
+  const store = createStore(memoryStorage());
+  store.saveSettings({ rate: 1.2 });
+
+  store.importState({
+    settings: { rate: 0.7, repeat: 1, punctuation: true },
+    stats: {
+      attempts: 3,
+      correct: 2,
+      totalStars: 7,
+      byCategory: { 받침: { attempts: 3, correct: 2 } },
+    },
+    wrongNotes: [{ sentenceId: 's001', correct: '꽃이 피었다', wrong: '꼬치', count: 2, lastAt: '2026-12-07', kind: 'word' }],
+    customSentences: [{ id: 'c-1', text: '내 문장', category: '받침' }],
+  });
+
+  const snapshot = store.getState();
+  assert.equal(snapshot.settings.rate, 0.7);
+  assert.equal(snapshot.settings.punctuation, true);
+  assert.equal(snapshot.stats.attempts, 3);
+  assert.equal(snapshot.wrongNotes[0].kind, 'word');
+  assert.equal(snapshot.customSentences.length, 1);
+  assert.equal(snapshot.streak.days, 0);
+});
