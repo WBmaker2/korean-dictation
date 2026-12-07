@@ -1,0 +1,11 @@
+{
+  "name": "korean-dictation",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "듣고 받아쓰면 글자 단위로 채점해 주는 한글 맞춤법 연습 앱",
+  "scripts": {
+    "test": "node --test",
+    "serve": "python3 -m http.server 8080"
+  }
+}

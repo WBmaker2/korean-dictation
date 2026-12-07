@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>한글 받아쓰기</title>
+  <meta name="description" content="브라우저 음성으로 문장을 듣고 받아쓰면 글자 단위로 채점해 주는 맞춤법 연습 앱">
+  <meta name="theme-color" content="#fdf8f0">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9C%8F%EF%B8%8F%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div id="storage-warning" class="banner banner-warn" role="status" hidden>저장 공간을 사용할 수 없어 이번 세션에만 기록돼요.</div>
+  <main id="app" class="app"></main>
+  <p id="live" class="sr-only" aria-live="polite"></p>
+  <noscript>이 앱을 사용하려면 JavaScript를 켜 주세요.</noscript>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
