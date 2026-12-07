@@ -142,6 +142,35 @@ test('toDateKey는 로컬 시간 기준이다', () => {
   assert.equal(toDateKey(new Date(2026, 0, 1, 0, 5)), '2026-01-01');
 });
 
+test('일일 목표: 오늘 푼 문제 수를 센다', () => {
+  const store = createStore(memoryStorage());
+  assert.equal(store.getDailyProgress('2026-12-07').attempts, 0);
+
+  store.recordAttempt({ sentence, result: okResult });
+  store.recordAttempt({ sentence, result: badResult });
+
+  const progress = store.getDailyProgress(toDateKey());
+  assert.equal(progress.attempts, 2);
+  assert.equal(progress.goal, 10);
+  assert.equal(progress.reached, false);
+
+  // 날짜가 다르면 0으로 센다.
+  assert.equal(store.getDailyProgress('2000-01-01').attempts, 0);
+});
+
+test('일일 목표: 설정을 바꾸면 진행률에 반영된다', () => {
+  const store = createStore(memoryStorage());
+  store.saveSettings({ dailyGoal: 0 });
+  assert.equal(store.getDailyProgress().goal, 0);
+  assert.equal(store.getDailyProgress().reached, false);
+
+  store.saveSettings({ dailyGoal: 5 });
+  assert.equal(store.getDailyProgress().goal, 5);
+
+  store.recordAttempt({ sentence, result: okResult });
+  assert.equal(store.getDailyProgress().attempts, 1);
+});
+
 test('가져온 문장: 추가·조회·개별 삭제·전체 삭제', () => {
   const store = createStore(memoryStorage());
   store.addCustomSentences([

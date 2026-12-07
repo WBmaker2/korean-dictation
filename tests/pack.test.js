@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   buildBackup,
   buildPack,
+  CATEGORY_TIPS_EN,
+  CATEGORIES,
   mergeItems,
   parseBackup,
   parsePack,
@@ -94,4 +96,11 @@ test('백업: 잘못된 파일은 오류', () => {
   assert.throws(() => parseBackup('{oops'), /JSON/);
   assert.throws(() => parseBackup('[]'), /백업/);
   assert.throws(() => parseBackup(JSON.stringify({ type: 'other', state: {} })), /백업/);
+});
+
+test('영어 설명: 모든 범주에 안내 문구가 있다', () => {
+  for (const category of CATEGORIES) {
+    assert.equal(typeof CATEGORY_TIPS_EN[category], 'string');
+    assert.ok(CATEGORY_TIPS_EN[category].length > 20, category);
+  }
 });

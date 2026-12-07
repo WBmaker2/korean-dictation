@@ -24,10 +24,13 @@ const APP_SHELL = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_VERSION)
-      .then((cache) => cache.addAll(APP_SHELL))
-      .then(() => self.skipWaiting()),
+    caches.open(CACHE_VERSION).then((cache) => cache.addAll(APP_SHELL)),
   );
+});
+
+// 새 버전은 페이지가 "새로고침"을 눌러 SKIP_WAITING을 보낼 때까지 기다린다.
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
@@ -69,3 +72,4 @@ self.addEventListener('fetch', (event) => {
     }),
   );
 });
+

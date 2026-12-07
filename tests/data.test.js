@@ -40,28 +40,30 @@ function checkItems(list, { name, idPrefix, minLength, maxLength }) {
   }
 }
 
-test('문장 데이터: 60개, 형식과 중복 검사', () => {
-  assert.equal(sentences.length, 60);
+test('문장 데이터: 70개, 형식과 중복 검사', () => {
+  assert.equal(sentences.length, 70);
   checkItems(sentences, { name: '문장', idPrefix: 's', minLength: 5, maxLength: 30 });
 });
 
-test('단어 데이터: 40개, 형식과 중복 검사', () => {
-  assert.equal(words.length, 40);
+test('단어 데이터: 50개, 형식과 중복 검사', () => {
+  assert.equal(words.length, 50);
   checkItems(words, { name: '단어', idPrefix: 'w', minLength: 1, maxLength: 12 });
 });
 
-test('문장 데이터: 범주마다 12문장, 급수마다 10문장', () => {
-  for (const category of CATEGORIES) {
-    assert.equal(sentences.filter((sentence) => sentence.category === category).length, 12, category);
+test('문장 데이터: 범주 분포와 모든 급수에 10문장 이상', () => {
+  const expected = { 받침: 14, 띄어쓰기: 14, 소리나는대로: 13, 자주틀리는말: 15, 외래어: 14 };
+  for (const [category, count] of Object.entries(expected)) {
+    assert.equal(sentences.filter((sentence) => sentence.category === category).length, count, category);
   }
   for (let grade = 1; grade <= 6; grade += 1) {
-    assert.equal(sentences.filter((sentence) => sentence.grade === grade).length, 10, `급수 ${grade}`);
+    assert.ok(sentences.filter((sentence) => sentence.grade === grade).length >= 10, `급수 ${grade}`);
   }
 });
 
-test('단어 데이터: 범주마다 10단어, 모든 급수에 3개 이상', () => {
-  for (const category of CATEGORIES.filter((item) => item !== '띄어쓰기')) {
-    assert.equal(words.filter((word) => word.category === category).length, 10, category);
+test('단어 데이터: 범주 분포와 모든 급수에 3개 이상', () => {
+  const expected = { 받침: 12, 소리나는대로: 12, 자주틀리는말: 13, 외래어: 13 };
+  for (const [category, count] of Object.entries(expected)) {
+    assert.equal(words.filter((word) => word.category === category).length, count, category);
   }
   for (let grade = 1; grade <= 6; grade += 1) {
     assert.ok(words.filter((word) => word.grade === grade).length >= 3, `급수 ${grade}`);

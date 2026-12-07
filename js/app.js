@@ -1,6 +1,6 @@
 import { normalize, scoreSentence, summarize, toDisplayTokens } from './diff.js';
 import { createStore, toDateKey } from './storage.js';
-import { GRADE_LABELS, buildBackup, buildPack, mergeItems, parseBackup, parsePack, sanitizeItem } from './data.js';
+import { CATEGORY_TIPS_EN, GRADE_LABELS, buildBackup, buildPack, mergeItems, parseBackup, parsePack, sanitizeItem } from './data.js';
 import * as tts from './tts.js';
 import { updates } from '../data/updatelog.js';
 import { announce, escapeHtml, fmtText, formatDateKey, mountDialog } from './ui.js';
@@ -155,6 +155,7 @@ function viewHome() {
         ${badges.length ? `<p class="badges">${badges.map((badge) => `<span class="badge">${escapeHtml(badge)}</span>`).join('')}</p>` : ''}
       </header>
       ${ttsBanner()}
+      ${dailyGoalCard()}
       <nav class="menu" aria-label="메뉴">
         <button class="btn btn-primary btn-pulse" data-action="open-setup">✏️ 연습 시작</button>
         <button class="btn" data-action="open-word-setup">🃏 단어 카드</button>
@@ -174,6 +175,31 @@ function ttsBanner() {
     ? '한국어 음성이 없어서 보고 쓰기 모드로 연습해요.'
     : '이 브라우저는 음성 재생을 지원하지 않아 보고 쓰기 모드로 연습해요.';
   return `<p class="banner" role="status">🔇 ${text}</p>`;
+}
+
+function dailyGoalCard() {
+  const progress = store.getDailyProgress(toDateKey());
+  if (!progress.goal) return '';
+
+  const percent = Math.min(100, Math.round((progress.attempts / progress.goal) * 100));
+  const remaining = Math.max(0, progress.goal - progress.attempts);
+  const message = progress.reached
+    ? '오늘 목표를 달성했어요! 🎉'
+    : progress.attempts > 0
+      ? `${remaining}문제만 더 하면 오늘 목표를 채워요.`
+      : '오늘도 한 문제씩 해 봐요.';
+
+  return `
+    <div class="goal-card ${progress.reached ? 'reached' : ''}">
+      <div class="goal-head">
+        <span>오늘의 목표</span>
+        <b>${progress.attempts} / ${progress.goal}</b>
+      </div>
+      <div class="bar-wide" role="progressbar" aria-valuemin="0" aria-valuemax="${progress.goal}" aria-valuenow="${Math.min(progress.attempts, progress.goal)}" aria-label="오늘의 목표 진행률">
+        <span style="width:${percent}%"></span>
+      </div>
+      <p class="muted small">${message}</p>
+    </div>`;
 }
 
 function viewPractice() {
@@ -265,11 +291,17 @@ function explainCard(item) {
   if (!item) return '';
   const rule = item.rule || `${item.category} 규칙`;
   const body = item.note || '틀린 부분을 소리 내어 다시 읽어 보세요.';
+  const tipEn = CATEGORY_TIPS_EN[item.category];
   return `
     <aside class="explain" aria-label="규칙 해설">
       <p class="explain-head"><span class="chip">${escapeHtml(item.category)}</span> 규칙 해설</p>
       <p class="explain-rule">${escapeHtml(rule)}</p>
       <p class="explain-body">${escapeHtml(body)}</p>
+      ${tipEn ? `
+        <details class="explain-en">
+          <summary>English tip</summary>
+          <p lang="en">${escapeHtml(tipEn)}</p>
+        </details>` : ''}
     </aside>`;
 }
 
@@ -312,7 +344,7 @@ function viewSetResult() {
   return `
     <section class="screen result">
       <h1 id="view-title" tabindex="-1">오늘의 결과</h1>
-      <p class="stars" aria-label="별 ${overall}개">${stars}</p>
+      <p class="stars" role="img" aria-label="별 ${overall}개">${stars}</p>
       <div class="score-row">
         <div class="stat"><b>${Math.round(summary.accuracy * 100)}%</b>정확도</div>
         <div class="stat"><b>${summary.correctCount}</b>맞은 문장</div>
@@ -435,6 +467,7 @@ function viewStats() {
         <button class="btn btn-ghost btn-sm" data-action="go-home">← 홈</button>
         <h1 id="view-title" tabindex="-1">학습 기록</h1>
       </header>
+      ${dailyGoalCard()}
       ${snapshot.stats.attempts === 0 ? `
         <div class="empty">
           <p class="empty-icon" aria-hidden="true">📊</p>
@@ -501,6 +534,12 @@ function viewSettings() {
           <label for="setting-repeat">다시 듣기 횟수</label>
           <select id="setting-repeat" data-setting="repeat">
             ${repeats.map((count) => `<option value="${count}" ${Number(settings.repeat) === count ? 'selected' : ''}>${count === 0 ? '추가 없음 (총 1회)' : `+${count}회 (총 ${count + 1}회)`}</option>`).join('')}
+          </select>
+        </div>
+        <div class="setting">
+          <label for="setting-goal">일일 목표</label>
+          <select id="setting-goal" data-setting="dailyGoal">
+            ${[0, 5, 10, 20, 30].map((goal) => `<option value="${goal}" ${Number(settings.dailyGoal) === goal ? 'selected' : ''}>${goal === 0 ? '끄기' : `${goal}문제`}</option>`).join('')}
           </select>
         </div>
         <div class="setting">
@@ -1111,10 +1150,41 @@ init();
 
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch((error) => {
+
+  const banner = document.getElementById('update-banner');
+  const button = document.getElementById('update-btn');
+
+  const showUpdate = () => {
+    if (banner) banner.hidden = false;
+  };
+
+  button?.addEventListener('click', async () => {
+    const registration = await navigator.serviceWorker.getRegistration();
+    if (!registration?.waiting) {
+      window.location.reload();
+      return;
+    }
+    registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      window.location.reload();
+    }, { once: true });
+  });
+
+  window.addEventListener('load', async () => {
+    try {
+      const registration = await navigator.serviceWorker.register('./sw.js');
+      if (registration.waiting && navigator.serviceWorker.controller) showUpdate();
+
+      registration.addEventListener('updatefound', () => {
+        const installing = registration.installing;
+        if (!installing) return;
+        installing.addEventListener('statechange', () => {
+          if (installing.state === 'installed' && navigator.serviceWorker.controller) showUpdate();
+        });
+      });
+    } catch (error) {
       console.warn('서비스 워커를 등록하지 못했습니다.', error);
-    });
+    }
   });
 }
 

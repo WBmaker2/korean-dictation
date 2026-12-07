@@ -13,8 +13,13 @@
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
+  <a class="skip-link" href="#app">본문으로 바로 가기</a>
   <div id="storage-warning" class="banner banner-warn" role="status" hidden>저장 공간을 사용할 수 없어 이번 세션에만 기록돼요.</div>
-  <main id="app" class="app"></main>
+  <div id="update-banner" class="banner banner-update" role="status" hidden>
+    새 버전이 준비됐어요.
+    <button type="button" class="btn btn-sm" id="update-btn">새로고침</button>
+  </div>
+  <main id="app" class="app" tabindex="-1"></main>
   <p id="live" class="sr-only" aria-live="polite"></p>
   <noscript>이 앱을 사용하려면 JavaScript를 켜 주세요.</noscript>
   <script type="module" src="./js/app.js"></script>

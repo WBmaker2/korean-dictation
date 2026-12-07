@@ -18,11 +18,12 @@ function addDays(key, delta) {
 export function defaultState() {
   return {
     version: 1,
-    settings: { rate: 0.9, repeat: 2, punctuation: false },
+    settings: { rate: 0.9, repeat: 2, punctuation: false, dailyGoal: 10 },
     wrongNotes: [],
     customSentences: [],
     stats: { attempts: 0, correct: 0, totalStars: 0, byCategory: {} },
     streak: { lastStudyDate: '', days: 0 },
+    daily: { date: '', attempts: 0 },
   };
 }
 
@@ -46,6 +47,11 @@ function sanitizeSettings(raw, base) {
   if (Number.isFinite(repeat)) settings.repeat = Math.min(3, Math.max(0, Math.round(repeat)));
 
   if (typeof raw.punctuation === 'boolean') settings.punctuation = raw.punctuation;
+
+  if (raw.dailyGoal !== undefined) {
+    const goal = Math.round(Number(raw.dailyGoal));
+    settings.dailyGoal = Number.isFinite(goal) ? Math.min(100, Math.max(0, goal)) : 10;
+  }
 
   return settings;
 }
@@ -108,6 +114,13 @@ function mergeState(base, incoming) {
       ? incoming.streak.lastStudyDate
       : '';
     base.streak = { lastStudyDate: last, days: last ? toCount(incoming.streak.days) : 0 };
+  }
+
+  if (incoming.daily && typeof incoming.daily === 'object') {
+    const date = typeof incoming.daily.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(incoming.daily.date)
+      ? incoming.daily.date
+      : '';
+    base.daily = { date, attempts: date ? toCount(incoming.daily.attempts) : 0 };
   }
 
   return base;
@@ -219,6 +232,10 @@ export function createStore(storage) {
     if (ok) bucket.correct += 1;
     state.stats.byCategory[key] = bucket;
 
+    const today = toDateKey();
+    if (state.daily.date !== today) state.daily = { date: today, attempts: 0 };
+    state.daily.attempts += 1;
+
     persist();
   }
 
@@ -279,6 +296,13 @@ export function createStore(storage) {
     persist();
   }
 
+  /** 오늘 푼 문제 수와 목표. 날짜가 다르면 0으로 센다. */
+  function getDailyProgress(todayKey = toDateKey()) {
+    const attempts = state.daily.date === todayKey ? state.daily.attempts : 0;
+    const goal = state.settings.dailyGoal;
+    return { date: todayKey, attempts, goal, reached: goal > 0 && attempts >= goal };
+  }
+
   function reset() {
     state = defaultState();
     if (backing) {
@@ -317,6 +341,7 @@ export function createStore(storage) {
     removeWrongNote,
     touchStreak,
     addStars,
+    getDailyProgress,
     importState,
     reset,
     onSaveError,

@@ -13,6 +13,15 @@ export const GRADE_LABELS = {
   6: '초6',
 };
 
+/** 외국인 학습자를 위한 범주별 영어 설명. 해설 카드의 접이식 툴팁에 쓴다. */
+export const CATEGORY_TIPS_EN = {
+  받침: 'Batchim is the final consonant of a syllable. Keep it in the spelling even when it sounds different.',
+  띄어쓰기: 'Korean separates words with spaces. Dependent nouns such as 수, 만큼, 때 and 지 follow a space.',
+  소리나는대로: 'Some words sound the same but are spelled differently. Choose the spelling that matches the meaning.',
+  자주틀리는말: 'These words are commonly misspelled. Compare your answer with the correct spelling.',
+  외래어: 'Loanwords follow the standard Korean spelling, which can differ from the English pronunciation.',
+};
+
 export const PACK_TYPE = 'korean-dictation-pack';
 export const BACKUP_TYPE = 'korean-dictation-backup';
 
