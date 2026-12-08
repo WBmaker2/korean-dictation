@@ -2,6 +2,10 @@
 
 export const STORAGE_KEY = 'korean-dictation:v1';
 
+// 간격 반복: 틀리면 0단계로 돌아가고, 맞힐 때마다 간격이 늘어난다.
+const SRS_INTERVALS = [1, 3, 7, 14, 30];
+const MAX_STAGE = SRS_INTERVALS.length;
+
 /** 로컬 시간 기준 YYYY-MM-DD. UTC를 쓰면 자정 근처에서 하루가 어긋난다. */
 export function toDateKey(date = new Date()) {
   const year = date.getFullYear();
@@ -18,12 +22,13 @@ function addDays(key, delta) {
 export function defaultState() {
   return {
     version: 1,
-    settings: { rate: 0.9, repeat: 2, punctuation: false, dailyGoal: 10 },
+    settings: { rate: 0.9, repeat: 2, punctuation: false, dailyGoal: 10, language: 'ko' },
     wrongNotes: [],
     customSentences: [],
     stats: { attempts: 0, correct: 0, totalStars: 0, byCategory: {} },
     streak: { lastStudyDate: '', days: 0 },
     daily: { date: '', attempts: 0 },
+    history: {},
   };
 }
 
@@ -53,6 +58,8 @@ function sanitizeSettings(raw, base) {
     settings.dailyGoal = Number.isFinite(goal) ? Math.min(100, Math.max(0, goal)) : 10;
   }
 
+  if (raw.language === 'ko' || raw.language === 'en') settings.language = raw.language;
+
   return settings;
 }
 
@@ -72,6 +79,10 @@ function mergeState(base, incoming) {
         kind: note.kind === 'word' ? 'word' : 'sentence',
         count: Math.max(1, toCount(note.count) || 1),
         lastAt: typeof note.lastAt === 'string' ? note.lastAt : '',
+        stage: Math.min(MAX_STAGE, toCount(note.stage)),
+        dueDate: typeof note.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(note.dueDate)
+          ? note.dueDate
+          : (typeof note.lastAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(note.lastAt) ? note.lastAt : ''),
       }));
   }
 
@@ -121,6 +132,16 @@ function mergeState(base, incoming) {
       ? incoming.daily.date
       : '';
     base.daily = { date, attempts: date ? toCount(incoming.daily.attempts) : 0 };
+  }
+
+  if (incoming.history && typeof incoming.history === 'object' && !Array.isArray(incoming.history)) {
+    base.history = Object.fromEntries(
+      Object.entries(incoming.history)
+        .filter(([key, value]) => /^\d{4}-\d{2}-\d{2}$/.test(key) && toCount(value) > 0)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .slice(-30)
+        .map(([key, value]) => [key, toCount(value)]),
+    );
   }
 
   return base;
@@ -236,6 +257,12 @@ export function createStore(storage) {
     if (state.daily.date !== today) state.daily = { date: today, attempts: 0 };
     state.daily.attempts += 1;
 
+    state.history[today] = (state.history[today] ?? 0) + 1;
+    const historyKeys = Object.keys(state.history).sort();
+    while (historyKeys.length > 30) {
+      delete state.history[historyKeys.shift()];
+    }
+
     persist();
   }
 
@@ -248,6 +275,8 @@ export function createStore(storage) {
       existing.wrong = wrongText;
       existing.kind = kind;
       existing.lastAt = at;
+      existing.stage = 0;
+      existing.dueDate = at;
     } else {
       state.wrongNotes.push({
         sentenceId: sentence.id,
@@ -256,19 +285,34 @@ export function createStore(storage) {
         kind,
         count: 1,
         lastAt: at,
+        stage: 0,
+        dueDate: at,
       });
     }
     persist();
   }
 
-  /** 정답을 맞히면 오답 횟수를 하나 줄이고, 0이면 노트에서 지운다. */
-  function resolveWrongNote(sentenceId) {
+  /** 정답이면 복습 단계를 올리고 다음 복습일을 정한다. 단계가 끝나면 노트에서 지운다. */
+  function resolveWrongNote(sentenceId, todayKey = toDateKey()) {
     const index = state.wrongNotes.findIndex((note) => note.sentenceId === sentenceId);
     if (index === -1) return;
     const note = state.wrongNotes[index];
-    note.count -= 1;
-    if (note.count <= 0) state.wrongNotes.splice(index, 1);
+    note.stage = (note.stage ?? 0) + 1;
+    if (note.stage > MAX_STAGE) {
+      state.wrongNotes.splice(index, 1);
+    } else {
+      note.dueDate = addDays(todayKey, SRS_INTERVALS[note.stage - 1]);
+    }
     persist();
+  }
+
+  function getDueWrongNotes(todayKey = toDateKey()) {
+    return clone(state.wrongNotes.filter((note) => !note.dueDate || note.dueDate <= todayKey));
+  }
+
+  function getWrongSummary(todayKey = toDateKey()) {
+    const due = state.wrongNotes.filter((note) => !note.dueDate || note.dueDate <= todayKey).length;
+    return { total: state.wrongNotes.length, due };
   }
 
   function removeWrongNote(sentenceId) {
@@ -301,6 +345,17 @@ export function createStore(storage) {
     const attempts = state.daily.date === todayKey ? state.daily.attempts : 0;
     const goal = state.settings.dailyGoal;
     return { date: todayKey, attempts, goal, reached: goal > 0 && attempts >= goal };
+  }
+
+  /** 오늘까지 최근 N일의 문제 수(오래된 날짜부터). 그래프에 쓴다. */
+  function getWeekHistory(todayKey = toDateKey(), days = 7) {
+    const [year, month, day] = todayKey.split('-').map(Number);
+    const result = [];
+    for (let offset = days - 1; offset >= 0; offset -= 1) {
+      const key = toDateKey(new Date(year, month - 1, day - offset));
+      result.push({ date: key, attempts: state.history[key] ?? 0 });
+    }
+    return result;
   }
 
   function reset() {
@@ -339,9 +394,12 @@ export function createStore(storage) {
     addWrongNote,
     resolveWrongNote,
     removeWrongNote,
+    getDueWrongNotes,
+    getWrongSummary,
     touchStreak,
     addStars,
     getDailyProgress,
+    getWeekHistory,
     importState,
     reset,
     onSaveError,

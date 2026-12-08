@@ -123,13 +123,19 @@ export function buildPack(sentences, exportedAt = new Date().toISOString()) {
   };
 }
 
+function fileError(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
 /** 문장 팩 JSON 문자열을 읽는다. 배열만 있는 파일도 허용한다. */
 export function parsePack(text) {
   let parsed;
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw new Error('JSON 파일을 읽지 못했어요. 파일 형식을 확인해 주세요.');
+    throw fileError('packJson', 'JSON 파일을 읽지 못했어요. 파일 형식을 확인해 주세요.');
   }
 
   const rawItems = Array.isArray(parsed)
@@ -138,10 +144,10 @@ export function parsePack(text) {
       ? parsed.sentences
       : null;
 
-  if (!rawItems) throw new Error('문장 팩 파일이 아니에요.');
+  if (!rawItems) throw fileError('packType', '문장 팩 파일이 아니에요.');
 
   const items = rawItems.map((raw) => sanitizeItem(raw)).filter(Boolean);
-  if (!items.length) throw new Error('가져올 수 있는 문장이 없어요.');
+  if (!items.length) throw fileError('packEmpty', '가져올 수 있는 문장이 없어요.');
 
   return { items, skipped: rawItems.length - items.length };
 }
@@ -157,10 +163,10 @@ export function parseBackup(text) {
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw new Error('JSON 파일을 읽지 못했어요. 파일 형식을 확인해 주세요.');
+    throw fileError('backupJson', 'JSON 파일을 읽지 못했어요. 파일 형식을 확인해 주세요.');
   }
   if (!parsed || parsed.type !== BACKUP_TYPE || !parsed.state || typeof parsed.state !== 'object') {
-    throw new Error('학습 기록 백업 파일이 아니에요.');
+    throw fileError('backupType', '학습 기록 백업 파일이 아니에요.');
   }
   return parsed.state;
 }

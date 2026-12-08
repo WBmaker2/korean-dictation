@@ -1,7 +1,7 @@
 // 앱 셸을 캐시해서 오프라인에서도 실행되게 한다.
 // 파일 구성이 바뀌면 CACHE_VERSION을 올린다(이전 캐시는 활성화 때 지워진다).
 
-const CACHE_VERSION = 'korean-dictation-v1';
+const CACHE_VERSION = 'korean-dictation-v2';
 
 const APP_SHELL = [
   './',
@@ -11,6 +11,8 @@ const APP_SHELL = [
   './js/app.js',
   './js/diff.js',
   './js/data.js',
+  './js/i18n.js',
+  './js/learning.js',
   './js/storage.js',
   './js/tts.js',
   './js/ui.js',

@@ -912,6 +912,110 @@ input[type="checkbox"] {
   background: var(--ok);
 }
 
+.review-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 16px;
+  text-align: left;
+}
+
+.review-count {
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: var(--primary-strong);
+}
+
+.focus-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--bg-accent);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 16px;
+  text-align: left;
+}
+
+.focus-title {
+  font-weight: 700;
+}
+
+.focus-title b {
+  color: var(--primary-strong);
+}
+
+.week-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.week-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.week-head b {
+  color: var(--primary-strong);
+}
+
+.week-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 110px;
+}
+
+.week-col {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.week-bar {
+  width: 100%;
+  max-width: 34px;
+  flex: 1;
+  background: var(--bg-accent);
+  border-radius: 8px;
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.week-bar span {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  background: var(--primary);
+  border-radius: 8px;
+}
+
+.week-bar span.done {
+  background: var(--ok);
+}
+
+.week-day {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
 .inline-field {
   display: inline-flex;
   align-items: center;
@@ -991,6 +1095,21 @@ input[type="checkbox"] {
 .banner-error {
   background: var(--err-soft);
   border-color: #f2c7c2;
+  color: var(--err);
+}
+
+.jamo-list {
+  margin: 0;
+  padding: 12px 16px 12px 32px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 0.9rem;
+  display: grid;
+  gap: 4px;
+}
+
+.jamo-list b {
   color: var(--err);
 }
 

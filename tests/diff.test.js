@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  decomposeHangul,
+  describeJamoDiff,
   diffChars,
   normalize,
   scoreSentence,
@@ -44,7 +46,7 @@ test('diff: 완전히 같으면 전부 equal', () => {
 
 test('diff: 한 글자 교체는 substitute 하나', () => {
   assert.deepEqual(diffChars('꽃', '꼬'), [
-    { type: 'substitute', correct: '꽃', input: '꼬' },
+    { type: 'substitute', correct: '꽃', input: '꼬', jamo: '받침 ㅊ 빠짐' },
   ]);
 });
 
@@ -149,4 +151,34 @@ test('summarize: 0이 아닌 항목만 이어 붙인다', () => {
   assert.equal(summarize({ substitute: 2, delete: 1, insert: 0 }), '2글자 틀림, 1글자 빠짐');
   assert.equal(summarize({ substitute: 0, delete: 0, insert: 1 }), '1글자 더 씀');
   assert.equal(summarize({}), '완벽해요');
+});
+
+// ---------------------------------------------------------------- 자모 비교
+
+test('jamo: 음절을 초성·중성·종성으로 나눈다', () => {
+  assert.deepEqual(decomposeHangul('꽃'), { initial: 'ㄲ', medial: 'ㅗ', final: 'ㅊ' });
+  assert.equal(decomposeHangul('A'), null);
+});
+
+test('jamo: 받침 빠짐을 설명한다', () => {
+  assert.equal(describeJamoDiff('꽃', '꼬'), '받침 ㅊ 빠짐');
+});
+
+test('jamo: 가운뎃소리와 첫소리 차이', () => {
+  assert.equal(describeJamoDiff('가', '고'), '가운뎃소리 ㅏ→ㅗ');
+  assert.equal(describeJamoDiff('나', '다'), '첫소리 ㄴ→ㄷ');
+});
+
+test('jamo: 복합 받침 차이', () => {
+  assert.equal(describeJamoDiff('안', '않'), '받침 ㄴ→ㄶ');
+});
+
+test('jamo: 차이가 없거나 한글이 아니면 null', () => {
+  assert.equal(describeJamoDiff('꽃', '꽃'), null);
+  assert.equal(describeJamoDiff('a', 'b'), null);
+});
+
+test('diff: 치환 연산에 자모 설명이 붙는다', () => {
+  const ops = diffChars('꽃', '꼬');
+  assert.equal(ops[0].jamo, '받침 ㅊ 빠짐');
 });

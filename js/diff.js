@@ -3,12 +3,45 @@
 
 const PUNCTUATION = /[.,!?~"'“”‘’…·]/g;
 
+const INITIALS = ['ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+const MEDIALS = ['ㅏ', 'ㅐ', 'ㅑ', 'ㅒ', 'ㅓ', 'ㅔ', 'ㅕ', 'ㅖ', 'ㅗ', 'ㅘ', 'ㅙ', 'ㅚ', 'ㅛ', 'ㅜ', 'ㅝ', 'ㅞ', 'ㅟ', 'ㅠ', 'ㅡ', 'ㅢ', 'ㅣ'];
+const FINALS = ['', 'ㄱ', 'ㄲ', 'ㄳ', 'ㄴ', 'ㄵ', 'ㄶ', 'ㄷ', 'ㄹ', 'ㄺ', 'ㄻ', 'ㄼ', 'ㄽ', 'ㄾ', 'ㄿ', 'ㅀ', 'ㅁ', 'ㅂ', 'ㅄ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+
 function chars(text) {
   return Array.from(text);
 }
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
+}
+
+/** 완성형 한글 음절을 초성·중성·종성으로 나눈다. 한글이 아니면 null. */
+export function decomposeHangul(char) {
+  const code = String(char ?? '').codePointAt(0);
+  if (code === undefined || code < 0xac00 || code > 0xd7a3) return null;
+  const index = code - 0xac00;
+  return {
+    initial: INITIALS[Math.floor(index / 588)],
+    medial: MEDIALS[Math.floor((index % 588) / 28)],
+    final: FINALS[index % 28],
+  };
+}
+
+/** 두 음절의 차이를 '받침 ㅊ 빠짐'처럼 사람이 읽는 문장으로 만든다. */
+export function describeJamoDiff(correct, input) {
+  const a = decomposeHangul(correct);
+  const b = decomposeHangul(input);
+  if (!a || !b) return null;
+
+  const parts = [];
+  if (a.initial !== b.initial) parts.push(`첫소리 ${a.initial}→${b.initial}`);
+  if (a.medial !== b.medial) parts.push(`가운뎃소리 ${a.medial}→${b.medial}`);
+  if (a.final !== b.final) {
+    if (!a.final) parts.push(`받침 ${b.final} 더 씀`);
+    else if (!b.final) parts.push(`받침 ${a.final} 빠짐`);
+    else parts.push(`받침 ${a.final}→${b.final}`);
+  }
+  return parts.length ? parts.join(', ') : null;
 }
 
 /** 비교용 문자열로 정리한다. 띄어쓰기는 항상 남기고, 문장부호는 옵션에 따라 지운다. */
@@ -57,7 +90,12 @@ export function diffChars(correct, input) {
       continue;
     }
     if (i > 0 && j > 0 && dp[i][j] === dp[i - 1][j - 1] + 1) {
-      ops.push({ type: 'substitute', correct: a[i - 1], input: b[j - 1] });
+      ops.push({
+        type: 'substitute',
+        correct: a[i - 1],
+        input: b[j - 1],
+        jamo: describeJamoDiff(a[i - 1], b[j - 1]),
+      });
       i -= 1;
       j -= 1;
       continue;
